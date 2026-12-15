@@ -1,0 +1,10 @@
+{
+  "name": "DiffPDF Web",
+  "short_name": "DiffPDF",
+  "description": "在瀏覽器本地比對 PDF、Word、Excel、CSV 與純文字差異，檔案不離機。",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#EEF1F4",
+  "theme_color": "#1B2430",
+  "lang": "zh-Hant"
+}
