@@ -296,6 +296,29 @@ test('CJK auto-align and page-level LCS handle leading cover, middle insertion, 
   assert.deepEqual(scanPairs, [{ a: 1, b: 1 }, { a: 2, b: 2 }, { a: null, b: 3 }]);
 });
 
+test('alignPages and compareBlocks still find an inserted page / paragraph past 50 items', () => {
+  // Every page is distinct; revised has one new page after page 5.
+  const words = '營收 支出 淨利 預算 計畫 執行 單位 年度 經費 補助 人事 業務 設備 投資 資產 負債'.split(' ');
+  const pageText = i => Array.from({ length: 80 }, (_, k) => words[(i * 7 + k * 3 + (k * i) % 5) % 16] + ((i * 31 + k) % 97)).join(' ');
+  const A = Array.from({ length: 60 }, (_, i) => pageText(i));
+  const B = [...A.slice(0, 5), '附錄說明 全新插入的一頁', ...A.slice(5)];
+  // The tail lines up better shifted by one, but page 1 has a twin: no start-page offset.
+  assert.equal(findBestPageOffset(A.map(textBigrams), B.map(textBigrams)).d, 0);
+  const pairs = alignPages(A.map(textBigrams), B.map(textBigrams), 1, 1);
+  assert.equal(pairs.length, 61);
+  assert.deepEqual(pairs[5], { a: null, b: 6 });
+  assert.ok(pairs.every(p => !p.a || p.b === (p.a <= 5 ? p.a : p.a + 1)), 'every original page pairs with its shifted twin');
+
+  // A term renamed in all 60 paragraphs plus one new clause: 60 edits + 1 insert, nothing mis-paired.
+  const paras = Array.from({ length: 60 }, (_, i) => `第${i + 1}條 甲方應於期限內完成第${i + 1}項工作並${words[i % 16]}${i * 13}元。`);
+  const b1 = paras.map(text => ({ type: 'text', tag: 'p', text }));
+  const b2 = [...paras.slice(0, 3), '新增條款：乙方得隨時查核。', ...paras.slice(3)]
+    .map(t => ({ type: 'text', tag: 'p', text: t.replace('甲方', '委託人') }));
+  const res = compareBlocks(b1, b2, 'chars', {});
+  assert.equal(res.notes.length, 61);
+  assert.ok(res.items.filter(it => it.kind === 'mod-text').every(it => it.ia === (it.ib <= 3 ? it.ib : it.ib - 1)));
+});
+
 // ---- Pixel Diff & Security Utilities ----
 
 test('pixelDiffBuffers honors tolerance, marks differing pixels red, and excludes margins from comparedPixels', () => {

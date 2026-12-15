@@ -364,8 +364,8 @@ export function pairHunkItems(dList, iList, simFn, threshold = 0.25) {
   if (n === 0) return iList.map(b => ({ kind: 'ins', b }));
   if (m === 0) return dList.map(a => ({ kind: 'del', a }));
 
-  // Cap DP size to avoid slowdowns on huge hunks
-  if (n * m > 2500) {
+  // Past ~2000×2000 the DP tables (two Float64Arrays of n*m, ~64 MB) get too big: pair by position instead.
+  if (n * m > 4e6) {
     const out = [];
     const kMax = Math.min(n, m);
     for (let k = 0; k < kMax; k++) {
@@ -379,9 +379,16 @@ export function pairHunkItems(dList, iList, simFn, threshold = 0.25) {
 
   const W = m + 1;
   const dp = new Float64Array((n + 1) * W);
-  const sim = new Float64Array(n * m);
+  // Small hunks score every pair. Larger ones (e.g. 60-page PDFs) only score pairs near the diagonal,
+  // wide enough for the length difference plus local shifts, so similarity calls stay ~O(n·band).
+  // ponytail: a block moved further than `band` away shows as delete + insert; widen band if that matters.
+  const band = n * m <= 2500 ? Infinity : Math.abs(n - m) + 40;
+  const sim = new Float64Array(n * m).fill(-1);
   for (let i = 0; i < n; i++) {
-    for (let j = 0; j < m; j++) {
+    const center = (i * m) / n;
+    const j0 = Math.max(0, Math.ceil(center - band));
+    const j1 = Math.min(m - 1, Math.floor(center + band));
+    for (let j = j0; j <= j1; j++) {
       sim[i * m + j] = simFn(dList[i], iList[j]);
     }
   }
@@ -639,6 +646,7 @@ export function compareBlocks(blocks1, blocks2, mode = 'chars', opts = {}) {
  */
 export function findBestPageOffset(setsA, setsB) {
   let best = { hits: 0, sum: 0, d: 0 };
+  let zero = best;
   for (let d = -(setsB.length - 1); d < setsA.length; d++) {
     let hits = 0;
     let sum = 0;
@@ -648,7 +656,13 @@ export function findBestPageOffset(setsA, setsB) {
       if (j > 0.55) hits++;
     }
     if (hits > best.hits || (hits === best.hits && sum > best.sum)) best = { hits, sum, d };
+    if (d === 0) zero = { hits, sum, d };
   }
+  // An offset skips the other file's leading pages. That is right for a cover page that matches nothing,
+  // wrong when a page inserted mid-document only makes the shifted tail line up better.
+  const skipped = best.d > 0 ? setsA.slice(0, best.d) : setsB.slice(0, -best.d);
+  const other = best.d > 0 ? setsB : setsA;
+  if (skipped.some(s => other.some(o => jaccardSets(s, o) > 0.55))) return zero;
   return best;
 }
 
@@ -668,16 +682,6 @@ export function alignPages(setsA, setsB, startA = 1, startB = 1, threshold = 0.2
   const nonEmptyA = setsA.filter(s => s.size > 0).length;
   const nonEmptyB = setsB.filter(s => s.size > 0).length;
   if (nonEmptyA === 0 && nonEmptyB === 0) {
-    const total = Math.max(n, m);
-    const out = [];
-    for (let k = 0; k < total; k++) {
-      out.push({ a: k < n ? startA + k : null, b: k < m ? startB + k : null });
-    }
-    return out;
-  }
-
-  // If pages are very large (> 300x300), fall back to 1-to-1 to keep instant
-  if (n * m > 90000) {
     const total = Math.max(n, m);
     const out = [];
     for (let k = 0; k < total; k++) {
