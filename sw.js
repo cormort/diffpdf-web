@@ -52,6 +52,8 @@ self.addEventListener('fetch', (event) => {
   const isSameOrigin = url.origin === self.location.origin;
   const isLibraryCdn = CACHEABLE_HOSTS.has(url.hostname);
   if (!isSameOrigin && !isLibraryCdn) return;
+  // 介紹影片不攔截也不快取：檔案大，且要保留 Range 才能拖曳
+  if (isSameOrigin && url.pathname.includes('/videos/')) return;
 
   // Own files change with every deploy: network first (revalidating past the HTTP cache) so a new version
   // shows on the first load, with the cached copy only as the offline fallback.
