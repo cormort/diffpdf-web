@@ -272,9 +272,10 @@ const $ = id => document.getElementById(id);
 const CJK = '\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}';
 const HYPHENS = /[­‐-―−]/g;
 
-async function load(input) {
-  return pdfjs.getDocument({ data: await input.files[0].arrayBuffer() }).promise;
-}
+// One pdf.js document per slot file, loaded once. Replaced ones are destroyed when the next comparison
+// starts, not at once, because the results on screen still render from their pages.
+const stale = [];
+const pdfOf = k => slotMeta[k].pdf ??= slotMeta[k].file.arrayBuffer().then(data => pdfjs.getDocument({ data }).promise);
 
 async function render(doc, n) {
   const canvas = document.createElement('canvas');
@@ -470,11 +471,12 @@ async function show(k) {
   slot.querySelector('.name').textContent = f.name;
   const rangeDiv = slot.querySelector('.range'), metaDiv = slot.querySelector('.meta'), pages = slot.querySelector('.pages');
   const kind = fileKind(f);
+  if (slotMeta[k]?.pdf) stale.push(slotMeta[k].pdf);
   slotMeta[k] = { kind, file: f };
   if (kind === 'pdf') {
     rangeDiv.hidden = false; metaDiv.hidden = true;
     let text;
-    try { const d = await load(input); text = `，共 ${d.numPages} 頁`; $('p' + k).max = d.numPages; }
+    try { const d = await pdfOf(k); text = `，共 ${d.numPages} 頁`; $('p' + k).max = d.numPages; }
     catch { text = '，這個檔案無法以 PDF 開啟'; }
     if (input.files[0] !== f) return;
     pages.textContent = text;
@@ -517,8 +519,8 @@ async function show(k) {
 }
 
 // Auto-align: find the page offset where the most page pairs share nearly the same words.
-async function pageSets(input) {
-  const d = await load(input), out = [];
+async function pageSets(k) {
+  const d = await pdfOf(k), out = [];
   for (let n = 1; n <= d.numPages; n++) {
     const t = (await (await d.getPage(n)).getTextContent()).items.map(i => i.str).join(' ').normalize('NFKC');
     out.push(new Set(t.split(/\s+/).filter(Boolean)));
@@ -533,7 +535,7 @@ async function autoAlign() {
   if (!f1 || !f2 || slotMeta[1]?.kind !== 'pdf' || slotMeta[2]?.kind !== 'pdf') return;
   $('status').textContent = '正在自動對齊頁碼…';
   try {
-    const [A, B] = await Promise.all([pageSets($('f1')), pageSets($('f2'))]);
+    const [A, B] = await Promise.all([pageSets(1), pageSets(2)]);
     if ($('f1').files[0] !== f1 || $('f2').files[0] !== f2) return;
     let best = { hits: 0, sum: 0, d: 0 };
     for (let d = -(B.length - 1); d < A.length; d++) {
@@ -913,25 +915,34 @@ function renderDiffTable(diffRes) {
   return el('div', { className: 'doc-table-wrap' }, tbl);
 }
 
-async function extractPdfBlocks(file) {
-  const doc = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise;
+// No space where either side is CJK, so wrapped Chinese lines rejoin as they read.
+const CJK_EDGE = new RegExp(`[${CJK}]$|^[${CJK}]`, 'u');
+const joinText = (a, b) => !a ? b : /\s$/.test(a) || CJK_EDGE.test(a.at(-1)) || CJK_EDGE.test(b[0]) ? a + b : a + ' ' + b;
+
+// Paragraphs from a PDF's text layer, to line up with Word's paragraphs: items join into lines by baseline,
+// and a line joins the one above when that one runs to the right margin and sits close.
+// ponytail: margin heuristic; a paragraph ending flush right merges with the next, and one split across pages stays split.
+async function extractPdfBlocks(doc) {
   const blocks = [];
   for (let n = 1; n <= doc.numPages; n++) {
     const page = await doc.getPage(n);
     const items = (await page.getTextContent()).items.filter(it => it.str.trim()).map(it => ({
-      str: it.str, x: it.transform[4], y: it.transform[5], h: Math.hypot(it.transform[2], it.transform[3]) || 12
+      str: it.str, x: it.transform[4], y: it.transform[5], w: it.width, h: Math.hypot(it.transform[2], it.transform[3]) || 12
     }));
     items.sort((a, b) => Math.abs(b.y - a.y) > Math.min(a.h, b.h) / 2 ? b.y - a.y : a.x - b.x);
-    let line = '', prevY = null, prevH = 12;
+    const lines = [];
     for (const it of items) {
-      if (prevY !== null && Math.abs(prevY - it.y) > Math.min(prevH, it.h) / 2) {
-        if (line.trim()) blocks.push({ type: 'text', tag: 'p', text: line.trim(), page: n });
-        line = '';
-      }
-      line += (line && !line.endsWith(' ') ? ' ' : '') + it.str;
-      prevY = it.y; prevH = it.h;
+      const l = lines.at(-1);
+      if (l && Math.abs(l.y - it.y) <= Math.min(l.h, it.h) / 2) { l.text = joinText(l.text, it.str.trim()); l.right = Math.max(l.right, it.x + it.w); }
+      else lines.push({ text: it.str.trim(), y: it.y, h: it.h, right: it.x + it.w });
     }
-    if (line.trim()) blocks.push({ type: 'text', tag: 'p', text: line.trim(), page: n });
+    const maxRight = Math.max(...lines.map(l => l.right));
+    let prev = null;
+    for (const l of lines) {
+      if (prev && prev.right >= maxRight - prev.h * 2 && prev.y - l.y < prev.h * 2.5) blocks.at(-1).text = joinText(blocks.at(-1).text, l.text);
+      else blocks.push({ type: 'text', tag: 'p', text: l.text, page: n });
+      prev = l;
+    }
   }
   return blocks;
 }
@@ -939,7 +950,7 @@ async function extractPdfBlocks(file) {
 function compareBlocks(blocks1, blocks2, mode) {
   const keyFn = b => b.type === 'table'
     ? 'TBL:' + b.rows.map(r => r.map(normText).join('|')).join('\n')
-    : 'TXT:' + normText(b.text);
+    : 'TXT:' + normText(b.text).replace(/\s+/g, ''); // tokens ignore whitespace, so the match key does too
   const hunks = lcsHunks(blocks1, blocks2, keyFn);
   const items = [], notes = [];
   let changes = 0;
@@ -1181,6 +1192,7 @@ $('go').onclick = async () => {
   out.innerHTML = ''; $('jump').innerHTML = ''; $('summary').hidden = true;
   const R = revised(), O = 3 - R; // original goes on the left, revised on the right
   results = []; exportEntries = [];
+  for (const p of stale.splice(0)) p.then(d => d.destroy(), () => {});
   const fO = $('f' + O).files[0], fR = $('f' + R).files[0];
   const kO = slotMeta[O]?.kind, kR = slotMeta[R]?.kind;
   names = [fO.name, fR.name];
@@ -1203,16 +1215,18 @@ $('go').onclick = async () => {
     } else if ((kO === 'docx' || kR === 'docx')) {
       currentFormat = (kO === 'docx' && kR === 'docx') ? 'docx' : 'cross';
       $('status').textContent = '解析與比對文件中…';
-      const b1 = kO === 'docx' ? (slotMeta[O].parsed ?? await parseDocx(fO)) : await extractPdfBlocks(fO);
-      const b2 = kR === 'docx' ? (slotMeta[R].parsed ?? await parseDocx(fR)) : await extractPdfBlocks(fR);
+      // Against a PDF, a Word table becomes one text line per row, as the PDF side reads it.
+      const flat = bs => currentFormat === 'cross' ? bs.flatMap(b => b.type === 'table' ? b.rows.map(r => ({ type: 'text', tag: 'p', text: r.join(' ') })) : [b]) : bs;
+      const b1 = kO === 'docx' ? flat(slotMeta[O].parsed ?? await parseDocx(fO)) : await extractPdfBlocks(await pdfOf(O));
+      const b2 = kR === 'docx' ? flat(slotMeta[R].parsed ?? await parseDocx(fR)) : await extractPdfBlocks(await pdfOf(R));
       renderDocDiff(compareBlocks(b1, b2, mode), currentFormat === 'cross');
     } else {
       currentFormat = 'pdf';
-      const [d1, d2] = await Promise.all([load($('f' + O)), load($('f' + R))]);
+      const [d1, d2] = await Promise.all([pdfOf(O), pdfOf(R)]);
       // Start pages let a file with extra leading pages line up (a lite version of DiffPDF's page ranges).
       const s1 = Math.max(1, +$('p' + O).value || 1), s2 = Math.max(1, +$('p' + R).value || 1);
       const total = Math.max(d1.numPages - s1, d2.numPages - s2) + 1, m = margins();
-      let differ = 0;
+      let differ = 0, textless = 0;
       for (let k = 0; k < total; k++) {
         const a = s1 + k, b = s2 + k, label = a === b ? `第 ${a} 頁` : `第 ${a} ↔ ${b} 頁`;
         $('status').textContent = `比對中 ${k + 1} / ${total}`;
@@ -1224,7 +1238,10 @@ $('go').onclick = async () => {
           const px = pixelDiff(r1.canvas, r2.canvas, m);
           notes = px ? [{ msg: `${px.toLocaleString()} 個像素不同（${(px / (r1.canvas.width * r1.canvas.height) * 100).toFixed(2)}%）` }] : [];
         } else {
-          const [da, db, hunks] = diff(await tokens(r1.page, r1.vp, mode, m), await tokens(r2.page, r2.vp, mode, m));
+          const t1 = await tokens(r1.page, r1.vp, mode, m), t2 = await tokens(r2.page, r2.vp, mode, m);
+          // No text on either side (scan, image page) proves nothing; count it instead of calling it equal.
+          if (!t1.length && !t2.length) { textless++; continue; }
+          const [da, db, hunks] = diff(t1, t2);
           mark(r1.canvas, da); mark(r2.canvas, db);
           const box = ts => {
             if (!ts.length) return null;
@@ -1258,9 +1275,13 @@ $('go').onclick = async () => {
           }))));
         $('jump').append(el('a', { href: '#' + id, textContent: short }));
       }
+      if (textless && textless < total) out.prepend(el('div', { className: 'notice', textContent: `有 ${textless} 組頁面抽不到文字（可能是掃描檔或純圖片頁），文字比對無法判斷這些頁面，請改用「版面」模式檢查。` }));
       if (differ) {
         $('total').textContent = `${total} 組頁面中有 ${differ} 組不同`;
         $('summary').hidden = false;
+        $('status').textContent = '比對完成。';
+      } else if (textless === total) {
+        out.append(el('div', { className: 'empty' }, el('strong', { textContent: '無法比對文字' }), '這兩份 PDF 沒有可擷取的文字，可能是掃描檔。請改用「版面」模式。'));
         $('status').textContent = '比對完成。';
       } else {
         out.append(el('div', { className: 'empty' }, el('strong', { textContent: '兩份檔案相同' }), `比對了 ${total} 組頁面，沒有找到差異。`));
