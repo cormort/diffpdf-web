@@ -82,3 +82,25 @@ test('pdf.js and its worker are served from this site, preloaded with matching S
   const sri = 'sha384-' + createHash('sha384').update(readFileSync(resolve('vendor/pdfjs/pdf.min.mjs'))).digest('base64');
   assert.match(html, new RegExp(`href="\\./vendor/pdfjs/pdf\\.min\\.mjs" integrity="${sri.replace(/[+/]/g, '\\$&')}"`));
 });
+
+test('Service Worker serves own files network-first (new deploy on first load) and falls back to cache offline', async () => {
+  const store = new Map([['https://app.test/index.html', 'OLD']]);
+  const cache = { match: async (r) => (store.has(r.url ?? r) ? new Response(store.get(r.url ?? r)) : undefined), put: async (r, res) => store.set(r.url ?? r, await res.text()) };
+  let online = true;
+  const handlers = {};
+  const ctx = {
+    self: { location: { origin: 'https://app.test' }, addEventListener: (t, f) => (handlers[t] = f) },
+    caches: { open: async () => cache },
+    fetch: async () => { if (!online) throw new TypeError('offline'); return new Response('NEW'); },
+    Response, URL,
+  };
+  new Function(...Object.keys(ctx), sw)(...Object.values(ctx));
+  const get = async () => {
+    let p;
+    handlers.fetch({ request: { method: 'GET', url: 'https://app.test/index.html' }, respondWith: (x) => (p = x) });
+    return (await p).text();
+  };
+  assert.equal(await get(), 'NEW', 'online: the deployed version, not the cached one');
+  online = false;
+  assert.equal(await get(), 'NEW', 'offline: the copy cached by the last online load');
+});

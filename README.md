@@ -24,7 +24,7 @@ pinned: false
 完整測試規格與功能覆蓋矩陣請見 [docs/TEST_PLAN.md](docs/TEST_PLAN.md)。
 
 ```bash
-# 執行全部單元與安全／PWA 測試（47 項案例）
+# 執行全部單元與安全／PWA 測試（48 項案例）
 node --test tests/*.test.mjs
 
 # 執行真實瀏覽器端對端測試（需先啟動本地靜態伺服器於 127.0.0.1:8899）

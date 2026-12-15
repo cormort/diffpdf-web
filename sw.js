@@ -52,7 +52,25 @@ self.addEventListener('fetch', (event) => {
   const isLibraryCdn = CACHEABLE_HOSTS.has(url.hostname);
   if (!isSameOrigin && !isLibraryCdn) return;
 
-  // Stale-while-revalidate for app shell & CDN dependencies
+  // Own files change with every deploy: network first (revalidating past the HTTP cache) so a new version
+  // shows on the first load, with the cached copy only as the offline fallback.
+  // ponytail: no timeout, so a stalled (not failed) connection waits for the browser's own timeout.
+  if (isSameOrigin) {
+    event.respondWith(
+      caches.open(CACHE_NAME).then(async (cache) => {
+        try {
+          const res = await fetch(req.url, { cache: 'no-cache' });
+          if (res.ok) cache.put(req, res.clone());
+          return res;
+        } catch {
+          return (await cache.match(req)) ?? Response.error();
+        }
+      })
+    );
+    return;
+  }
+
+  // CDN files are pinned to a version, so the cached copy is always right: stale-while-revalidate.
   event.respondWith(
     caches.open(CACHE_NAME).then(async (cache) => {
       const cached = await cache.match(req);
