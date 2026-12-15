@@ -293,8 +293,8 @@ test('parsePlainText and parseTextFile parse headings, paragraphs, CRLF, and Big
 
 // ---- Real Sample Fixture Integrity ----
 
-test('all 10 shipped sample files in samples/ exist and carry valid binary format headers', () => {
-  const pdfs = ['original.pdf', 'revised.pdf', 'finance-original.pdf', 'finance-revised.pdf', 'layout-original.pdf', 'layout-revised.pdf'];
+test('all 12 shipped sample files in samples/ exist and carry valid binary format headers', () => {
+  const pdfs = ['original.pdf', 'revised.pdf', 'finance-original.pdf', 'finance-revised.pdf', 'layout-original.pdf', 'layout-revised.pdf', 'scan-original.pdf', 'scan-revised.pdf'];
   for (const name of pdfs) {
     const buf = readFileSync(resolve('samples', name));
     assert.equal(buf.subarray(0, 5).toString('ascii'), '%PDF-', `${name} must start with %PDF-`);
@@ -307,23 +307,37 @@ test('all 10 shipped sample files in samples/ exist and carry valid binary forma
   }
 });
 
+const openSample = (name) => pdfjs.getDocument({ data: new Uint8Array(readFileSync(resolve('samples', name))), verbosity: 0 }).promise;
+const readTokens = async (doc, n) => {
+  const page = await doc.getPage(n);
+  return extractPdfTokens(pdfjs, page, page.getViewport({ scale: SCALE }), 'chars', [0, 0, 0, 0]);
+};
+
 test('layout sample pair: page 1 same, page 2 same text with different font/position, page 3 text changed', async () => {
-  const open = (name) => pdfjs.getDocument({ data: new Uint8Array(readFileSync(resolve('samples', name))), verbosity: 0 }).promise;
-  const [d1, d2] = await Promise.all([open('layout-original.pdf'), open('layout-revised.pdf')]);
+  const [d1, d2] = await Promise.all([openSample('layout-original.pdf'), openSample('layout-revised.pdf')]);
   assert.equal(d1.numPages, 3);
   assert.equal(d2.numPages, 3);
-  const read = async (doc, n) => {
-    const page = await doc.getPage(n);
-    return extractPdfTokens(pdfjs, page, page.getViewport({ scale: SCALE }), 'chars', [0, 0, 0, 0]);
-  };
   const boxes = (toks) => toks.map(({ x, y, w, h }) => [x, y, w, h].map(Math.round).join());
   const result = [];
   for (let n = 1; n <= 3; n++) {
-    const [t1, t2] = await Promise.all([read(d1, n), read(d2, n)]);
+    const [t1, t2] = await Promise.all([readTokens(d1, n), readTokens(d2, n)]);
     assert.ok(t1.length > 0 && t2.length > 0, `page ${n} must have a text layer`);
     result.push([diffTokens(t1, t2)[2].length > 0, boxes(t1).join(';') !== boxes(t2).join(';')]);
   }
   assert.deepEqual(result.slice(0, 2), [[false, false], [false, true]]);
   assert.equal(result[2][0], true);
   await Promise.all([d1.destroy(), d2.destroy()]);
+});
+
+test('scan sample pair: image-only pages without any text layer', async () => {
+  for (const name of ['scan-original.pdf', 'scan-revised.pdf']) {
+    const doc = await openSample(name);
+    assert.equal(doc.numPages, 2);
+    for (let n = 1; n <= 2; n++) {
+      assert.equal((await readTokens(doc, n)).length, 0, `${name} page ${n} must have no text layer`);
+      const ops = await (await doc.getPage(n)).getOperatorList();
+      assert.ok(ops.fnArray.includes(pdfjs.OPS.paintImageXObject), `${name} page ${n} must contain an image`);
+    }
+    await doc.destroy();
+  }
 });

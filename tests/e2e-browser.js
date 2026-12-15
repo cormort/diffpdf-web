@@ -182,7 +182,28 @@ const layoutRes = await page.evaluate(() => {
 assert(layoutRes.status === "比對完成。" && layoutRes.total === "3 組頁面：文字有改 1、只有版面改 1、相同 1", "Layout sample summary mismatch: " + layoutRes.total);
 assert(layoutRes.all.length === 2 && layoutRes.layout.join() === "只有版面改" && layoutRes.text.join() === "文字有改", "Layout sample categories mismatch: " + JSON.stringify(layoutRes));
 assert(/文字相同，只有版面不同：[\d,]+ 個像素不同/.test(layoutRes.note), "Layout-only page should report pixel difference: " + layoutRes.note);
-console.log("PASS T5: PDF combined mode + category badges & filter chips + layout-only page");
+
+// Scan sample (掃描文件): no text layer. Text mode must say so; combined mode: page 1 same, page 2 scan diff
+await page.click("loc=css:button.sample[data-files='scan-original.pdf scan-revised.pdf']");
+await page.waitForTimeout(1500);
+await page.evaluate(() => document.querySelector("input[name=mode][value=chars]").click());
+await page.click("loc=css:#go");
+await page.waitForTimeout(2000);
+const scanText = await page.evaluate(() => document.getElementById("out").textContent);
+assert(scanText.includes("無法比對文字"), "Text mode on scans must explain there is no text: " + scanText);
+await page.evaluate(() => document.querySelector("input[name=mode][value=combined]").click());
+await page.click("loc=css:#go");
+await page.waitForTimeout(3000);
+const scanRes = await page.evaluate(() => {
+  const chip = [...document.querySelectorAll("#filterBar .fchip")].find(b => b.textContent.startsWith("無文字頁版面不同"));
+  chip?.click();
+  const visible = [...document.querySelectorAll("#out section.pair")].filter(s => !s.hidden);
+  return { total: document.getElementById("total").textContent, chip: chip?.textContent, cats: visible.map(s => s.querySelector(".cat").textContent), note: visible[0]?.querySelector(".notes").textContent };
+});
+assert(scanRes.total === "2 組頁面：文字有改 0、只有版面改 0、無文字頁版面不同 1、相同 1", "Scan sample summary mismatch: " + scanRes.total);
+assert(scanRes.chip && scanRes.cats.join() === "無文字頁版面不同", "Scan sample category mismatch: " + JSON.stringify(scanRes));
+assert(/抽不到文字（可能是掃描頁），版面[\d,]+ 個像素不同/.test(scanRes.note), "Scan page should report pixel difference: " + scanRes.note);
+console.log("PASS T5: PDF combined mode + category badges & filter chips + layout-only page + scanned page");
 
 // T6: Word Sample (合約條款) disables combined/appearance mode & toggles full text
 await page.click("loc=css:button.sample[data-files='contract-original.docx contract-revised.docx']");
