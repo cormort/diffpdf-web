@@ -1,5 +1,5 @@
 // Service Worker for offline-ready DiffPDF Web.
-const CACHE_NAME = 'diffpdf-web-v3';
+const CACHE_NAME = 'diffpdf-web-v4';
 const APP_SHELL = [
   './',
   './index.html',
@@ -32,8 +32,9 @@ self.addEventListener('install', (event) => {
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
+    // 只刪自己的舊版：cormort.github.io 上的其他專案共用同一網域的快取空間
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => k.startsWith('diffpdf-web-') && k !== CACHE_NAME).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
