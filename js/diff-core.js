@@ -35,13 +35,16 @@ export function normText(s, opts = {}) {
 export function normNumberStr(s) {
   const t = String(s ?? '').trim();
   if (!t) return '';
-  // Match optional currency symbol, optional sign, digits with optional commas/decimal, optional %
-  const m = t.match(/^([+-]?)\s*[$€£¥NT]?\s*([+-]?\d{1,3}(?:,\d{3})*(?:\.\d+)?|[+-]?\d+(?:\.\d+)?)\s*(%?)$/);
-  if (!m) return t;
-  const sign = m[1] || '';
-  const num = Number((sign + m[2]).replace(/,/g, ''));
-  if (!Number.isFinite(num)) return t;
-  return String(num) + m[3];
+  // Optional "(" for accounting negatives, sign, currency (NT$, US$, $, €, £, ¥), digits with optional
+  // thousands commas and decimals, optional %, matching ")".
+  const m = t.match(/^(\()?\s*([+-]?)\s*(?:NT\$|US\$|[$€£¥])?\s*([+-]?)(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?\s*(%?)\s*(\))?$/);
+  if (!m || Boolean(m[1]) !== Boolean(m[7])) return t;
+  // Built as a string, not Number(): IDs and account numbers past 15 digits must keep every digit.
+  const int = m[4].replace(/,/g, '').replace(/^0+(?=\d)/, '');
+  const frac = (m[5] ?? '').replace(/0+$/, '');
+  const abs = frac ? `${int}.${frac}` : int;
+  const neg = (m[1] || m[2] === '-' || m[3] === '-') && /[1-9]/.test(abs);
+  return (neg ? '-' : '') + abs + m[6];
 }
 
 /**

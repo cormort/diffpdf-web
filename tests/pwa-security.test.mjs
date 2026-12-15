@@ -70,3 +70,15 @@ test('README.md correctly maps 逐字 (Characters) and 逐詞 (Words) and docume
   assert.match(readme, /逐詞（Words）/);
   assert.match(readme, /node --test/);
 });
+
+test('pdf.js and its worker are served from this site, preloaded with matching SRI, and cached offline', async () => {
+  const { createHash } = await import('node:crypto');
+  const app = readFileSync(resolve('js/app.js'), 'utf8');
+  assert.doesNotMatch(app, /https?:\/\/[^'"]*pdfjs-dist/, 'pdf.js must not load from a CDN');
+  for (const f of ['pdf.min.mjs', 'pdf.worker.min.mjs']) {
+    assert.ok(app.includes(`../vendor/pdfjs/${f}`), `app.js must load vendor/pdfjs/${f}`);
+    assert.ok(sw.includes(`./vendor/pdfjs/${f}`), `sw.js must cache vendor/pdfjs/${f}`);
+  }
+  const sri = 'sha384-' + createHash('sha384').update(readFileSync(resolve('vendor/pdfjs/pdf.min.mjs'))).digest('base64');
+  assert.match(html, new RegExp(`href="\\./vendor/pdfjs/pdf\\.min\\.mjs" integrity="${sri.replace(/[+/]/g, '\\$&')}"`));
+});

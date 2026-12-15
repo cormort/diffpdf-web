@@ -1,5 +1,7 @@
 // Main application controller for DiffPDF Web.
-import * as pdfjs from 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs';
+// pdf.js 4.10.38 is served from this site (vendor/pdfjs, from the npm package): its worker reads every PDF,
+// and a cross-origin worker can't be pinned with SRI.
+import * as pdfjs from '../vendor/pdfjs/pdf.min.mjs';
 import {
   diffTokens,
   compareBlocks,
@@ -34,7 +36,7 @@ import {
 } from './exporters.js';
 import { createViewer } from './viewer.js';
 
-pdfjs.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs';
+pdfjs.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdfjs/pdf.worker.min.mjs', import.meta.url).href;
 
 const $ = id => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => {
@@ -1241,10 +1243,10 @@ $('go').onclick = async () => {
           const H = Math.max(r1.canvas.height, r2.canvas.height);
           const id1 = r1.canvas.getContext('2d').getImageData(0, 0, W, H);
           const id2 = r2.canvas.getContext('2d').getImageData(0, 0, W, H);
+          // Copied, not transferred: if the worker fails to start, the main-thread fallback still needs these buffers.
           const resPx = await workerClient.run(
             'pixelDiff',
-            { buf1: id1.data.buffer, buf2: id2.data.buffer, W, H, margins: m, tolerance: opts.pixelTolerance },
-            [id1.data.buffer, id2.data.buffer]
+            { buf1: id1.data.buffer, buf2: id2.data.buffer, W, H, margins: m, tolerance: opts.pixelTolerance }
           );
           if (aborted) return;
           if (resPx.count > 0) {

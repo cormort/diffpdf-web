@@ -47,6 +47,16 @@ test('normNumberStr normalizes currency, commas, decimals, and percentages while
   assert.equal(normNumberStr('12.50%'), '12.5%');
   assert.equal(normNumberStr('ABC-123'), 'ABC-123');
   assert.equal(normNumberStr(''), '');
+  // NT$ / US$ prefixes, accounting negatives, and digits beyond float precision
+  assert.equal(normNumberStr('NT$1,000'), '1000');
+  assert.equal(normNumberStr('US$ 2,500.10'), '2500.1');
+  assert.equal(normNumberStr('(1,234)'), '-1234');
+  assert.equal(normNumberStr('(1,234.50)'), normNumberStr('-1234.5'));
+  assert.notEqual(normNumberStr('12345678901234567'), normNumberStr('12345678901234568'));
+  assert.equal(normNumberStr('0012'), '12');
+  assert.equal(normNumberStr('-0.00'), '0');
+  assert.equal(normNumberStr('(12'), '(12');
+  assert.equal(normNumberStr('NT'), 'NT');
 });
 
 test('tokenizeStr handles chars vs words modes, CJK runs, and ignorePunct filtering', () => {

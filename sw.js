@@ -1,5 +1,5 @@
 // Service Worker for offline-ready DiffPDF Web.
-const CACHE_NAME = 'diffpdf-web-v2';
+const CACHE_NAME = 'diffpdf-web-v3';
 const APP_SHELL = [
   './',
   './index.html',
@@ -10,6 +10,8 @@ const APP_SHELL = [
   './js/parsers.js',
   './js/exporters.js',
   './js/viewer.js',
+  './vendor/pdfjs/pdf.min.mjs',
+  './vendor/pdfjs/pdf.worker.min.mjs',
 ];
 
 const CACHEABLE_HOSTS = new Set([
