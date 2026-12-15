@@ -16,6 +16,10 @@ import {
   parsePlainText,
   parseTextFile,
 } from '../js/parsers.js';
+import { diffTokens } from '../js/diff-core.js';
+import * as pdfjs from '../vendor/pdfjs/pdf.min.mjs';
+
+pdfjs.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdfjs/pdf.worker.min.mjs', import.meta.url).href;
 
 // ---- Minimal DOM mock for testing parseHtmlToBlocks in Node.js ----
 function makeNode(tag, children = [], text = '') {
@@ -289,8 +293,8 @@ test('parsePlainText and parseTextFile parse headings, paragraphs, CRLF, and Big
 
 // ---- Real Sample Fixture Integrity ----
 
-test('all 8 shipped sample files in samples/ exist and carry valid binary format headers', () => {
-  const pdfs = ['original.pdf', 'revised.pdf', 'finance-original.pdf', 'finance-revised.pdf'];
+test('all 10 shipped sample files in samples/ exist and carry valid binary format headers', () => {
+  const pdfs = ['original.pdf', 'revised.pdf', 'finance-original.pdf', 'finance-revised.pdf', 'layout-original.pdf', 'layout-revised.pdf'];
   for (const name of pdfs) {
     const buf = readFileSync(resolve('samples', name));
     assert.equal(buf.subarray(0, 5).toString('ascii'), '%PDF-', `${name} must start with %PDF-`);
@@ -301,4 +305,25 @@ test('all 8 shipped sample files in samples/ exist and carry valid binary format
     assert.equal(buf[0], 0x50, `${name} must be a valid OOXML ZIP container (P)`);
     assert.equal(buf[1], 0x4B, `${name} must be a valid OOXML ZIP container (K)`);
   }
+});
+
+test('layout sample pair: page 1 same, page 2 same text with different font/position, page 3 text changed', async () => {
+  const open = (name) => pdfjs.getDocument({ data: new Uint8Array(readFileSync(resolve('samples', name))), verbosity: 0 }).promise;
+  const [d1, d2] = await Promise.all([open('layout-original.pdf'), open('layout-revised.pdf')]);
+  assert.equal(d1.numPages, 3);
+  assert.equal(d2.numPages, 3);
+  const read = async (doc, n) => {
+    const page = await doc.getPage(n);
+    return extractPdfTokens(pdfjs, page, page.getViewport({ scale: SCALE }), 'chars', [0, 0, 0, 0]);
+  };
+  const boxes = (toks) => toks.map(({ x, y, w, h }) => [x, y, w, h].map(Math.round).join());
+  const result = [];
+  for (let n = 1; n <= 3; n++) {
+    const [t1, t2] = await Promise.all([read(d1, n), read(d2, n)]);
+    assert.ok(t1.length > 0 && t2.length > 0, `page ${n} must have a text layer`);
+    result.push([diffTokens(t1, t2)[2].length > 0, boxes(t1).join(';') !== boxes(t2).join(';')]);
+  }
+  assert.deepEqual(result.slice(0, 2), [[false, false], [false, true]]);
+  assert.equal(result[2][0], true);
+  await Promise.all([d1.destroy(), d2.destroy()]);
 });

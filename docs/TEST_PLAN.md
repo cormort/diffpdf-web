@@ -9,7 +9,7 @@
 | 測試檔案 | 測試層級 | 涵蓋模組 | 案例數 | 執行指令 |
 |---|---|---|---:|---|
 | [tests/core.test.mjs](../tests/core.test.mjs) | 單元測試 | [js/diff-core.js](../js/diff-core.js) | 25 | `node --test tests/core.test.mjs` |
-| [tests/parsers.test.mjs](../tests/parsers.test.mjs) | 單元／整合測試 | [js/parsers.js](../js/parsers.js) + `samples/*` | 10 | `node --test tests/parsers.test.mjs` |
+| [tests/parsers.test.mjs](../tests/parsers.test.mjs) | 單元／整合測試 | [js/parsers.js](../js/parsers.js) + `samples/*` | 11 | `node --test tests/parsers.test.mjs` |
 | [tests/exporters.test.mjs](../tests/exporters.test.mjs) | 單元／整合測試 | [js/exporters.js](../js/exporters.js) | 6 | `node --test tests/exporters.test.mjs` |
 | [tests/viewer.test.mjs](../tests/viewer.test.mjs) | 互動邏輯測試 | [js/viewer.js](../js/viewer.js) | 1（多步驟情境） | `node --test tests/viewer.test.mjs` |
 | [tests/pwa-security.test.mjs](../tests/pwa-security.test.mjs) | 靜態／安全／SW 契約測試 | `index.html`、`sw.js`、`vendor/pdfjs/*`、`manifest.webmanifest`、`README.md` | 8 | `node --test tests/pwa-security.test.mjs` |
@@ -19,7 +19,7 @@
 
 ## 二、快速執行指令
 
-### 1. 執行全部 Node.js 自動化測試（50 項案例，免安裝任何套件）
+### 1. 執行全部 Node.js 自動化測試（51 項案例，免安裝任何套件）
 
 ```bash
 node --test tests/*.test.mjs
@@ -71,7 +71,7 @@ ego-browser nodejs < tests/e2e-browser.js
 | Word `.docx` 遞迴結構解析 | `parseHtmlToBlocks` 驗證標題、`<li>` 內巢狀子清單與巢狀表格不被壓扁 |
 | Excel 稀疏掃描與超大 `!ref` 防護 | `extractSheetData` 驗證空工作表、`B3` 偏移座標保留，以及 `!ref = A1:XFD1048576` 不鎖死瀏覽器 |
 | 純文字／Markdown 解析 | `parsePlainText`、`parseTextFile` 驗證 CRLF/LF、Markdown 標題、段落與 Big5 文字檔 |
-| 內建範例檔完整性 | 驗證 `samples/` 下全部 8 個範例檔存在且具備正確 `%PDF-` 或 OOXML ZIP（`PK`）檔頭 |
+| 內建範例檔完整性 | 驗證 `samples/` 下全部 10 個範例檔存在且具備正確 `%PDF-` 或 OOXML ZIP（`PK`）檔頭；以 pdf.js 驗證「版面調整」範例第 1 頁相同、第 2 頁文字相同但字型位置不同、第 3 頁文字有改 |
 
 ### 3. 四種報告匯出（[tests/exporters.test.mjs](../tests/exporters.test.mjs)）
 
@@ -114,7 +114,7 @@ ego-browser nodejs < tests/e2e-browser.js
 | **T2** | PDF 逐字比對＋篩選搜尋 | 載入營運計畫 PDF、Web Worker＋延遲渲染比對、點擊類型篩選藥丸、關鍵字搜尋 `2,967,792` |
 | **T3** | 放大檢視器全流程 | 開啟檢視器、切換捲簾滑桿／紅青重疊、放大至 150%、切換下一組差異頁、差異側欄、關閉 |
 | **T4** | PDF 版面模式＋容差滑桿＋搜尋 | 切換「版面」模式、調整像素容差滑桿至 10、完成像素差異比對，並驗證關鍵字搜尋「像素」不會誤藏版面頁 |
-| **T5** | **PDF 綜合模式＋分類標籤與篩選** | 切換「綜合」模式、確認像素容差滑桿顯示、驗證總結列出「文字有改／只有版面改／相同」、每頁分類標籤 `.cat` 與點擊分類篩選藥丸正常過濾 |
+| **T5** | **PDF 綜合模式＋分類標籤與篩選** | 切換「綜合」模式、確認像素容差滑桿顯示、驗證總結列出「文字有改／只有版面改／相同」、每頁分類標籤 `.cat` 與點擊分類篩選藥丸正常過濾；再載入「版面調整」範例，驗證「文字有改 1、只有版面改 1、相同 1」 |
 | **T6** | Word 文件比對＋模式防呆＋全文切換 | 載入合約條款 `.docx`、驗證自動停用「綜合」模式並切回「逐字」、比對段落與表格、切換「顯示全文」 |
 | **T7** | Excel 比對＋四種匯出 | 載入部門預算 `.xlsx`、驗證 2 張工作表修改標記，並實測觸發 `.xlsx`、`.csv`、`.html`、`.pdf` 四種匯出 |
 | **T8** | 對調與清除操作 | 驗證「對調原版／修正版」交換槽位內容，以及「×」清除單一槽位 |

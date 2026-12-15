@@ -162,7 +162,27 @@ await page.evaluate(() => {
 });
 const textCount = await page.evaluate(() => [...document.querySelectorAll("#out section.pair")].filter(s => !s.hidden).length);
 assert(layoutCount === 0 && textCount === 2, `Category chip filter mismatch: layout=${layoutCount}, text=${textCount}`);
-console.log("PASS T5: PDF combined mode + category badges & filter chips");
+
+// Layout sample (版面調整): page 1 same, page 2 layout only, page 3 text changed
+await page.click("loc=css:button.sample[data-files='layout-original.pdf layout-revised.pdf']");
+await page.waitForTimeout(1500);
+assert(await page.evaluate(() => document.querySelector("input[name=mode]:checked").value === "combined"), "Loading another PDF sample must keep combined mode");
+await page.click("loc=css:#go");
+await page.waitForTimeout(3000);
+const layoutRes = await page.evaluate(() => {
+  const visible = () => [...document.querySelectorAll("#out section.pair")].filter(s => !s.hidden).map(s => s.querySelector(".cat").textContent);
+  const pick = (t) => [...document.querySelectorAll("#filterBar .fchip")].find(b => b.textContent.startsWith(t)).click();
+  const all = visible();
+  pick("只有版面改");
+  const layout = visible();
+  const note = [...document.querySelectorAll("#out section.pair")].find(s => !s.hidden)?.querySelector(".notes").textContent;
+  pick("文字有改");
+  return { status: document.getElementById("status").textContent, total: document.getElementById("total").textContent, all, layout, note, text: visible() };
+});
+assert(layoutRes.status === "比對完成。" && layoutRes.total === "3 組頁面：文字有改 1、只有版面改 1、相同 1", "Layout sample summary mismatch: " + layoutRes.total);
+assert(layoutRes.all.length === 2 && layoutRes.layout.join() === "只有版面改" && layoutRes.text.join() === "文字有改", "Layout sample categories mismatch: " + JSON.stringify(layoutRes));
+assert(/文字相同，只有版面不同：[\d,]+ 個像素不同/.test(layoutRes.note), "Layout-only page should report pixel difference: " + layoutRes.note);
+console.log("PASS T5: PDF combined mode + category badges & filter chips + layout-only page");
 
 // T6: Word Sample (合約條款) disables combined/appearance mode & toggles full text
 await page.click("loc=css:button.sample[data-files='contract-original.docx contract-revised.docx']");
