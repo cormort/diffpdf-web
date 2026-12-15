@@ -8,18 +8,18 @@
 
 | 測試檔案 | 測試層級 | 涵蓋模組 | 案例數 | 執行指令 |
 |---|---|---|---:|---|
-| [tests/core.test.mjs](../tests/core.test.mjs) | 單元測試 | [js/diff-core.js](../js/diff-core.js) | 21 | `node --test tests/core.test.mjs` |
+| [tests/core.test.mjs](../tests/core.test.mjs) | 單元測試 | [js/diff-core.js](../js/diff-core.js) | 25 | `node --test tests/core.test.mjs` |
 | [tests/parsers.test.mjs](../tests/parsers.test.mjs) | 單元／整合測試 | [js/parsers.js](../js/parsers.js) + `samples/*` | 10 | `node --test tests/parsers.test.mjs` |
 | [tests/exporters.test.mjs](../tests/exporters.test.mjs) | 單元／整合測試 | [js/exporters.js](../js/exporters.js) | 6 | `node --test tests/exporters.test.mjs` |
 | [tests/viewer.test.mjs](../tests/viewer.test.mjs) | 互動邏輯測試 | [js/viewer.js](../js/viewer.js) | 1（多步驟情境） | `node --test tests/viewer.test.mjs` |
-| [tests/pwa-security.test.mjs](../tests/pwa-security.test.mjs) | 靜態／安全契約測試 | `index.html`、`sw.js`、`manifest.webmanifest`、`README.md` | 6 | `node --test tests/pwa-security.test.mjs` |
-| [tests/e2e-browser.js](../tests/e2e-browser.js) | 真實瀏覽器 E2E 測試 | 全站 UI、Web Worker、CDN SRI/CSP、四種匯出 | 8 大情境 | 見下方 E2E 執行方式 |
+| [tests/pwa-security.test.mjs](../tests/pwa-security.test.mjs) | 靜態／安全／SW 契約測試 | `index.html`、`sw.js`、`vendor/pdfjs/*`、`manifest.webmanifest`、`README.md` | 8 | `node --test tests/pwa-security.test.mjs` |
+| [tests/e2e-browser.js](../tests/e2e-browser.js) | 真實瀏覽器 E2E 測試 | 全站 UI、Web Worker、綜合模式、SRI/CSP、四種匯出 | 9 大情境 | 見下方 E2E 執行方式 |
 
 ---
 
 ## 二、快速執行指令
 
-### 1. 執行全部 Node.js 自動化測試（49 項案例，免安裝任何套件）
+### 1. 執行全部 Node.js 自動化測試（50 項案例，免安裝任何套件）
 
 ```bash
 node --test tests/*.test.mjs
@@ -31,7 +31,7 @@ node --test tests/*.test.mjs
 # 終端機 1：啟動本地靜態伺服器
 python3 -m http.server 8899 --bind 127.0.0.1
 
-# 終端機 2：執行完整 8 大情境 E2E 測試
+# 終端機 2：執行完整 9 大情境 E2E 測試
 ego-browser nodejs < tests/e2e-browser.js
 ```
 
@@ -47,13 +47,14 @@ ego-browser nodejs < tests/e2e-browser.js
 | 進階文字比對規則 | `ignoreWhitespace`（忽略空白換行）、`ignoreCase`（忽略大小寫）、`ignorePunct`（忽略標點）於 `normText`、`tokenizeStr`、`buildInlineDiffSegments`、`compareBlocks` 皆驗證 |
 | 逐字（Characters）與逐詞（Words）斷詞 | `tokenizeStr` 驗證中文字逐字、數字/英文整串不拆與 `words` 模式 |
 | 中英混排空白保留 | `buildInlineDiffSegments` 驗證預設 `chars` 模式下 `Total cost is 100 USD 合計` 空白完整保留不黏字 |
-| Myers $O((N+M)D)$ 差異演算法 | `myersDiff` 驗證空陣列、完全相同、增刪改、**5,000 tokens 效能 < 500ms 且無 OOM**，以及超過 `maxD` 的安全降級 |
+| Myers $O((N+M)D)$ 差異演算法與上限防護 | `myersDiff`、`diffTokens` 驗證空陣列、完全相同、增刪改、5,000 tokens 效能 < 500ms、整頁重寫 4,000 tokens 上限防護與 `maxD` 降級 |
 | PDF Token 差異群組與座標 | `lcsHunks`、`diffTokens` 驗證刪除／新增群組與 bounding box 保留 |
-| CJK 頁碼自動對齊與智慧配頁（Page-level LCS） | `findBestPageOffset` 驗證封面插入偏移；`alignPages` 驗證**中間插入頁**精準對齊，以及純掃描檔 1-to-1 降級 |
+| CJK 自動起始頁位移與長文件帶狀配頁（Page-level LCS） | `findBestPageOffset` 驗證真正封面才位移、中段插頁不誤移第 1 頁；`alignPages` 與 `compareBlocks` 驗證 60 頁插頁／60 段插段沿對角線帶狀精準配對，以及純掃描檔 1-to-1 降級 |
+| **「綜合」比對模式頁面分類與總結** | `classifyCombinedPage`、`formatCombinedSummary` 驗證「文字有改／只有版面改／無文字頁版面不同／相同」四類判定與總結文字格式 |
 | Word / 文件區塊相似度配對 | `compareBlocks` 驗證同一 hunk 內「文字與表格交錯」不中斷配對、插入段落不導致錯位 |
 | Excel 公式變動偵測 | `diffRows` 驗證「數值相同但公式改變」於 `compareFormulas: true` 可偵測、於 `false` 時略過 |
-| Excel 非 A1 座標與欄偏移對齊 | `colName`（`A`–`ZZ`）、`alignSheetColumns`、`diffRows` 驗證 `B3` 等真實儲存格座標不偏移 |
-| Excel 純數字格式忽略 | `normNumberStr` 與 `diffRows`（`ignoreNumFormat: true`）驗證 `$1,250.50`、`1,200.00` vs `1200` |
+| Excel 非 A1 座標、欄偏移與超大工作表防溢位 | `colName`（`A`–`ZZ`）、`alignSheetColumns`、`diffRows` 驗證 `B3` 真實座標與 120,000 列大表不觸發 `Math.max` stack overflow |
+| Excel 純數字格式忽略（含幣別／括號負數／長數字） | `normNumberStr` 與 `diffRows`（`ignoreNumFormat: true`）驗證 `NT$`/`US$`、會計括號負數 `(1,200)`、小數尾零，以及 16 位以上長號碼不因浮點精度誤判相等 |
 | Excel 相似度列配對與長文字儲存格 inline diff | `diffRows` 驗證在修改列上方插入新列不引發連鎖誤判，且長文字儲存格產生 inline diff 片段 |
 | Excel 工作表配對 | `matchSheets` 驗證單表改名配對、多表同名配對與新增／刪除工作表 |
 | 版面模式像素比對與容差 | `pixelDiffBuffers` 驗證 `tolerance = 0` 嚴格比對、`tolerance = 10` 忽略反鋸齒雜訊、紅點標記與扣除邊距後之 `comparedPixels` |
@@ -94,14 +95,15 @@ ego-browser nodejs < tests/e2e-browser.js
 | 單側頁面防呆 | 驗證刪除／新增頁（缺一側頁面）自動停用「重疊」與「捲簾」按鈕 |
 | 非同步競態防護 | 驗證觸發慢速重疊渲染後立刻切回「並排」，舊重疊結果不會覆蓋現行畫面 |
 
-### 5. 安全、PWA 與 DOM 契約（[tests/pwa-security.test.mjs](../tests/pwa-security.test.mjs)）
+### 5. 安全、自託管、PWA 與 DOM 契約（[tests/pwa-security.test.mjs](../tests/pwa-security.test.mjs)）
 
 | 功能項目 | 測試案例與驗證重點 |
 |---|---|
 | CSP 安全標頭 | 檢查 `Content-Security-Policy` 含 `default-src 'self'`、`object-src 'none'`、`worker-src 'self' blob:`、`base-uri 'self'` |
 | CDN SRI 完整性驗證 | 檢查全部 3 支外部套件 `<script>` 與 `pdf.js` `modulepreload` 皆具 SHA-384 `integrity` 與 `crossorigin="anonymous"` |
+| `pdf.js` 自行託管驗證 | 驗證 `pdf.min.mjs` 與 `pdf.worker.min.mjs` 由本地 `vendor/pdfjs/` 提供、實算雜湊與 `index.html` SRI 完全相符並納入離線快取 |
 | DOM ID 一致性 | 靜態掃描 `js/app.js` 與 `js/viewer.js` 中每一個 `$('id')` 皆存在於 `index.html` |
-| PWA Manifest 與 Service Worker | 驗證 `manifest.webmanifest` 欄位合法、`sw.js` 快取所有 `js/*.js` 並明確排除 Google Analytics |
+| PWA Manifest 與 Service Worker 網路優先策略 | 驗證 `manifest.webmanifest` 欄位合法、`sw.js` 快取所有 `js/*.js` 並排除 GA；模擬執行 `sw.js` 驗證同源檔案上線優先取最新版、離線才回退快取 |
 | README 正確性 | 驗證「逐字（Characters）／逐詞（Words）」對照正確且包含測試指令 |
 
 ### 6. 真實瀏覽器端對端情境（[tests/e2e-browser.js](../tests/e2e-browser.js)）
@@ -111,8 +113,9 @@ ego-browser nodejs < tests/e2e-browser.js
 | **T1** | 初始化與資源載入 | 檢查 `jsPDF`、`XLSX`、`Mammoth`、`pdf.js` 於 SRI + CSP 下全數載入，無錯誤 |
 | **T2** | PDF 逐字比對＋篩選搜尋 | 載入營運計畫 PDF、Web Worker＋延遲渲染比對、點擊類型篩選藥丸、關鍵字搜尋 `2,967,792` |
 | **T3** | 放大檢視器全流程 | 開啟檢視器、切換捲簾滑桿／紅青重疊、放大至 150%、切換下一組差異頁、差異側欄、關閉 |
-| **T4** | PDF 版面模式＋容差滑桿 | 切換「版面」模式、調整像素容差滑桿至 10、完成像素差異比對 |
-| **T5** | Word 文件比對＋全文切換 | 載入合約條款 `.docx`、比對段落與表格、切換「顯示全文」 |
-| **T6** | Excel 比對＋四種匯出 | 載入部門預算 `.xlsx`、驗證 2 張工作表修改標記，並實測觸發 `.xlsx`、`.csv`、`.html`、`.pdf` 四種匯出 |
-| **T7** | 對調與清除操作 | 驗證「對調原版／修正版」交換槽位內容，以及「×」清除單一槽位 |
-| **T8** | 貼上文字＋原地展開＋規則 | 切換「直接貼上文字」、驗證中英空白保留、點擊「略過相同內容」原地展開、啟用 `ignoreCase` + `ignorePunct` 重新比對、清空文字，最後斷言全流程 **0 個執行期錯誤** |
+| **T4** | PDF 版面模式＋容差滑桿＋搜尋 | 切換「版面」模式、調整像素容差滑桿至 10、完成像素差異比對，並驗證關鍵字搜尋「像素」不會誤藏版面頁 |
+| **T5** | **PDF 綜合模式＋分類標籤與篩選** | 切換「綜合」模式、確認像素容差滑桿顯示、驗證總結列出「文字有改／只有版面改／相同」、每頁分類標籤 `.cat` 與點擊分類篩選藥丸正常過濾 |
+| **T6** | Word 文件比對＋模式防呆＋全文切換 | 載入合約條款 `.docx`、驗證自動停用「綜合」模式並切回「逐字」、比對段落與表格、切換「顯示全文」 |
+| **T7** | Excel 比對＋四種匯出 | 載入部門預算 `.xlsx`、驗證 2 張工作表修改標記，並實測觸發 `.xlsx`、`.csv`、`.html`、`.pdf` 四種匯出 |
+| **T8** | 對調與清除操作 | 驗證「對調原版／修正版」交換槽位內容，以及「×」清除單一槽位 |
+| **T9** | 貼上文字＋原地展開＋規則 | 切換「直接貼上文字」、驗證中英空白保留、點擊「略過相同內容」原地展開、啟用 `ignoreCase` + `ignorePunct` 重新比對、清空文字，最後斷言全流程 **0 個執行期錯誤** |

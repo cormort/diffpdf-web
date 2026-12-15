@@ -24,9 +24,9 @@ pinned: false
 完整測試規格與功能覆蓋矩陣請見 [docs/TEST_PLAN.md](docs/TEST_PLAN.md)。
 
 ```bash
-# 執行全部單元與安全／PWA 測試（49 項案例）
+# 執行全部單元與安全／PWA 測試（50 項案例）
 node --test tests/*.test.mjs
 
-# 執行真實瀏覽器端對端測試（需先啟動本地靜態伺服器於 127.0.0.1:8899）
+# 執行真實瀏覽器端對端測試（9 大情境，需先啟動本地靜態伺服器於 127.0.0.1:8899）
 ego-browser nodejs < tests/e2e-browser.js
 ```

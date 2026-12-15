@@ -7,7 +7,7 @@ const assert = (cond, msg) => {
   if (!cond) throw new Error("E2E ASSERTION FAILED: " + msg);
 };
 
-const task = await taskSpace("diffpdf-full-e2e");
+const task = await taskSpace("diffpdf-e2e-" + Date.now());
 const page = task.page("p1");
 
 await page.goto("http://127.0.0.1:8899/index.html");
@@ -120,12 +120,58 @@ const appRes = await page.evaluate(() => ({
   tolText: document.getElementById("tolVal").textContent,
 }));
 assert(appRes.status === "比對完成。" && appRes.sections > 0 && appRes.tolText === "10", "Appearance diff with tolerance should succeed");
-await page.evaluate(() => document.querySelector("input[name=mode][value=chars]").click());
-console.log("PASS T4: PDF appearance mode + tolerance slider");
+await page.evaluate(() => {
+  const s = document.getElementById("searchInput");
+  s.value = "像素";
+  s.dispatchEvent(new Event("input"));
+});
+const appSearchVisible = await page.evaluate(() =>
+  [...document.querySelectorAll("#out section.pair")].filter(sec => !sec.hidden).length
+);
+assert(appSearchVisible > 0, "Searching '像素' in appearance mode must keep matching pages visible");
+console.log("PASS T4: PDF appearance mode + tolerance slider + search");
 
-// T5: Word Sample (合約條款) + Toggle Full Text
+// T5: PDF Combined Mode (綜合模式：文字有改 / 只有版面改 / 相同 + 分類篩選)
+await page.evaluate(() => {
+  document.querySelector("input[name=mode][value=combined]").click();
+});
+assert(await page.evaluate(() => !document.getElementById("tolRow").hidden), "Combined mode must keep pixel tolerance slider visible");
+await page.click("loc=css:#go");
+await page.waitForTimeout(4500);
+
+const combRes = await page.evaluate(() => ({
+  status: document.getElementById("status").textContent,
+  total: document.getElementById("total").textContent,
+  catBadges: [...document.querySelectorAll("#out .cat")].map(e => e.textContent),
+  chips: [...document.querySelectorAll("#filterBar .fchip")].map(b => b.textContent),
+}));
+assert(combRes.status === "比對完成。", "Combined mode should complete");
+assert(combRes.total.includes("文字有改") && combRes.total.includes("只有版面改") && combRes.total.includes("相同"), "Combined summary should list categories: " + combRes.total);
+assert(combRes.catBadges.length >= 2, "Combined mode should render category badges");
+assert(combRes.chips.some(c => c.startsWith("文字有改")) && combRes.chips.some(c => c.startsWith("只有版面改")), "Filter bar should include category chips");
+
+// Click "只有版面改" chip -> text-only differing pages should be hidden, then click "文字有改" -> reappear
+await page.evaluate(() => {
+  const layoutChip = [...document.querySelectorAll("#filterBar .fchip")].find(b => b.textContent.startsWith("只有版面改"));
+  layoutChip.click();
+});
+const layoutCount = await page.evaluate(() => [...document.querySelectorAll("#out section.pair")].filter(s => !s.hidden).length);
+await page.evaluate(() => {
+  const textChip = [...document.querySelectorAll("#filterBar .fchip")].find(b => b.textContent.startsWith("文字有改"));
+  textChip.click();
+});
+const textCount = await page.evaluate(() => [...document.querySelectorAll("#out section.pair")].filter(s => !s.hidden).length);
+assert(layoutCount === 0 && textCount === 2, `Category chip filter mismatch: layout=${layoutCount}, text=${textCount}`);
+console.log("PASS T5: PDF combined mode + category badges & filter chips");
+
+// T6: Word Sample (合約條款) disables combined/appearance mode & toggles full text
 await page.click("loc=css:button.sample[data-files='contract-original.docx contract-revised.docx']");
 await page.waitForTimeout(1500);
+const wordModeState = await page.evaluate(() => ({
+  combinedDisabled: document.querySelector("input[name=mode][value=combined]").disabled,
+  checkedMode: document.querySelector("input[name=mode]:checked").value,
+}));
+assert(wordModeState.combinedDisabled && wordModeState.checkedMode === "chars", "Word files must disable combined mode and revert to chars");
 await page.click("loc=css:#go");
 await page.waitForTimeout(1200);
 const wordRes = await page.evaluate(() => ({
@@ -138,7 +184,7 @@ await page.evaluate(() => document.querySelector(".filter-btn")?.click());
 await page.waitForTimeout(200);
 const wordFullRows = await page.evaluate(() => document.querySelectorAll(".doc-row").length);
 assert(wordFullRows >= wordRes.rows, "Toggle full text should show >= diff rows");
-console.log("PASS T5: Word diff + full-text toggle");
+console.log("PASS T6: Word diff + PDF-only mode auto-disable + full-text toggle");
 
 // T6: Excel Sample (部門預算) + Formula & NumFormat options + Swap & Clear slot
 await page.click("loc=css:button.sample[data-files='budget-original.xlsx budget-revised.xlsx']");
@@ -184,7 +230,7 @@ assert(exportNames.includes("diffpdf-差異報告.xlsx"), "XLSX export must succ
 assert(exportNames.includes("diffpdf-差異清單.csv"), "CSV export must succeed: " + JSON.stringify(exportInfo));
 assert(exportNames.includes("diffpdf-差異報告.html"), "HTML export must succeed: " + JSON.stringify(exportInfo));
 assert(exportNames.includes("diff-result.pdf"), "PDF export must succeed: " + JSON.stringify(exportInfo));
-console.log("PASS T6: Excel diff + all 4 exports (XLSX/CSV/HTML/PDF)");
+console.log("PASS T7: Excel diff + all 4 exports (XLSX/CSV/HTML/PDF)");
 
 // T7: Swap & Clear slot buttons
 const beforeSwap = await page.evaluate(() => [
@@ -202,7 +248,7 @@ assert(beforeSwap[0] === afterSwap[1] && beforeSwap[1] === afterSwap[0], "Swap b
 await page.click("loc=css:#clear1");
 await page.waitForTimeout(200);
 assert(await page.evaluate(() => !document.getElementById("slot1").classList.contains("filled")), "Clear button must empty slot 1");
-console.log("PASS T7: Swap and Clear slot controls");
+console.log("PASS T8: Swap and Clear slot controls");
 
 // T8: Paste Text Mode + English/CJK spacing + ignoreCase/ignorePunct + Expandable skip + Clear paste
 await page.click("loc=css:#tabPaste");
@@ -244,10 +290,10 @@ assert(optRes === "共發現 1 處差異", `Expected 1 diff with ignoreCase+igno
 
 await page.click("loc=css:#pasteClear");
 assert(await page.evaluate(() => document.getElementById("paste1").value === ""), "Paste clear must empty textareas");
-console.log("PASS T8: Paste text mode, spacing, in-place skip expand, ignoreCase/ignorePunct");
+console.log("PASS T9: Paste text mode, spacing, in-place skip expand, ignoreCase/ignorePunct");
 
 const errors = await page.evaluate(() => window.__e2eErrors);
 assert(errors.length === 0, "Zero runtime/console errors expected, got: " + JSON.stringify(errors));
-console.log("ALL 8 E2E SCENARIOS PASSED WITH 0 ERRORS!");
+console.log("ALL 9 E2E SCENARIOS PASSED WITH 0 ERRORS!");
 
 await task.finish({ keep: "all" });

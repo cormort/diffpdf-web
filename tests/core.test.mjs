@@ -23,6 +23,8 @@ import {
   findBestPageOffset,
   alignPages,
   alignSheetColumns,
+  classifyCombinedPage,
+  formatCombinedSummary,
   matchSheets,
   pixelDiffBuffers,
   csvEscape,
@@ -373,4 +375,27 @@ test('diffTokens caps Myers on fully rewritten pages and reports one changed blo
   assert.equal(hunks.length, 1);
   assert.equal(da.length, 4000);
   assert.equal(db.length, 4000);
+});
+
+test('classifyCombinedPage and formatCombinedSummary classify text/layout/scan/same pages accurately', () => {
+  assert.deepEqual(classifyCombinedPage({ hasTextDiff: true, noText: false, pxSummary: null }), { cat: 'text', msg: null });
+  assert.equal(classifyCombinedPage({ hasTextDiff: false, noText: false, pxSummary: null }), null);
+  assert.equal(classifyCombinedPage({ hasTextDiff: false, noText: true, pxSummary: null }), null);
+
+  const layout = classifyCombinedPage({ hasTextDiff: false, noText: false, pxSummary: '500 個像素不同（0.12%）' });
+  assert.equal(layout.cat, 'layout');
+  assert.equal(layout.msg, '文字相同，只有版面不同：500 個像素不同（0.12%）');
+
+  const scan = classifyCombinedPage({ hasTextDiff: false, noText: true, pxSummary: '1,200 個像素不同（0.30%）' });
+  assert.equal(scan.cat, 'scan');
+  assert.equal(scan.msg, '抽不到文字（可能是掃描頁），版面1,200 個像素不同（0.30%）');
+
+  assert.equal(
+    formatCombinedSummary(10, 4, { text: 2, layout: 2, scan: 0 }),
+    '10 組頁面：文字有改 2、只有版面改 2、相同 6'
+  );
+  assert.equal(
+    formatCombinedSummary(10, 5, { text: 2, layout: 2, scan: 1 }),
+    '10 組頁面：文字有改 2、只有版面改 2、無文字頁版面不同 1、相同 5'
+  );
 });

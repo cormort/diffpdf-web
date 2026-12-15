@@ -814,6 +814,24 @@ export function alignSheetColumns(sheetA, sheetB) {
   };
 }
 
+/**
+ * Classify a PDF page pair in "combined" (綜合) mode:
+ * - Text changed -> 'text'
+ * - Same text + pixel diff -> 'layout' (formatting/font/position only)
+ * - No text layer + pixel diff -> 'scan' (scan/image page layout differs)
+ * - No text diff & no pixel diff -> null (identical)
+ */
+export function classifyCombinedPage({ hasTextDiff, noText, pxSummary }) {
+  if (hasTextDiff) return { cat: 'text', msg: null };
+  if (!pxSummary) return null;
+  if (noText) return { cat: 'scan', msg: `抽不到文字（可能是掃描頁），版面${pxSummary}` };
+  return { cat: 'layout', msg: `文字相同，只有版面不同：${pxSummary}` };
+}
+
+export function formatCombinedSummary(total, differ, cats) {
+  return `${total} 組頁面：文字有改 ${cats.text}、只有版面改 ${cats.layout}${cats.scan ? `、無文字頁版面不同 ${cats.scan}` : ''}、相同 ${total - differ}`;
+}
+
 export function matchSheets(wb1, wb2) {
   const s1 = wb1.sheets;
   const s2 = wb2.sheets;

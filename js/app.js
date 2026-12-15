@@ -12,6 +12,8 @@ import {
   findBestPageOffset,
   alignPages,
   alignSheetColumns,
+  classifyCombinedPage,
+  formatCombinedSummary,
   matchSheets,
 } from './diff-core.js';
 import {
@@ -1302,9 +1304,10 @@ $('go').onclick = async () => {
             let px;
             [r1, r2, px] = await pixelCompare(a, b);
             if (aborted) return;
-            if (!px) continue;
-            cat = noText ? 'scan' : 'layout';
-            allNotes = displayNotes = [{ msg: noText ? `抽不到文字（可能是掃描頁），版面${px}` : `文字相同，只有版面不同：${px}` }];
+            const cls = classifyCombinedPage({ hasTextDiff: false, noText, pxSummary: px });
+            if (!cls) continue;
+            cat = cls.cat;
+            allNotes = displayNotes = [{ msg: cls.msg }];
           } else {
             // Only render differing pages!
             const c1 = document.createElement('canvas');
@@ -1329,7 +1332,7 @@ $('go').onclick = async () => {
             };
             allNotes = hunks.map(h => ({ d: tokensToText(h.d), i: tokensToText(h.i), bd: box(h.d), bi: box(h.i) }));
             displayNotes = allNotes.length > MAX_NOTES
-              ? [...allNotes.slice(0, MAX_NOTES), { msg: `另有 ${allNotes.length - MAX_NOTES} 處差異未列出（匯出報告會包含全部差異）` }]
+              ? [...allNotes.slice(0, MAX_NOTES), { _truncation: true, msg: `另有 ${allNotes.length - MAX_NOTES} 處差異未列出（匯出報告會包含全部差異）` }]
               : allNotes;
           }
         }
@@ -1391,7 +1394,7 @@ $('go').onclick = async () => {
               ? el('button', { className: 'note', title: '放大檢視這處修改', onclick: () => viewer.open(entry, n) }, ...body)
               : el('span', {}, ...body)
             );
-            if (!n.msg || n.type) li.dataset.kind = noteKind(n);
+            if (!n._truncation) li.dataset.kind = noteKind(n);
             return li;
           }))
         );
@@ -1409,7 +1412,7 @@ $('go').onclick = async () => {
       }
       if (differ) {
         $('total').textContent = cats
-          ? `${total} 組頁面：文字有改 ${cats.text}、只有版面改 ${cats.layout}${cats.scan ? `、無文字頁版面不同 ${cats.scan}` : ''}、相同 ${total - differ}`
+          ? formatCombinedSummary(total, differ, cats)
           : `${total} 組頁面中有 ${differ} 組不同`;
         updateFilterStats(summarizeNoteCounts(allPdfNotes), cats);
         $('summary').hidden = false;
