@@ -133,6 +133,10 @@
   .pair header { display:flex; align-items:baseline; gap:12px; margin-bottom:12px; flex-wrap:wrap; }
   .pair h2 { font:600 1.35rem var(--serif); margin:0; }
   .count { color:var(--red); font-size:.9rem; font-weight:500; }
+  .cat { font-size:.8rem; padding:1px 8px; border-radius:999px; border:1px solid currentColor; }
+  .cat-text { color:var(--red); }
+  .cat-layout { color:var(--blue); }
+  .cat-scan { color:var(--muted); }
   .sides { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
   figure { margin:0; }
   figcaption { font-size:.85rem; color:var(--muted); margin-bottom:6px; overflow-wrap:anywhere; }
@@ -376,6 +380,7 @@
       <label><input type="radio" name="mode" value="chars" checked><b>逐字</b><small>適合中文，數字與英文整串比</small></label>
       <label><input type="radio" name="mode" value="words"><b>逐詞</b><small>適合英文</small></label>
       <label><input type="radio" name="mode" value="appearance"><b>版面</b><small>逐像素，抓字型與圖表（僅 PDF）</small></label>
+      <label><input type="radio" name="mode" value="combined"><b>綜合</b><small>文字＋版面，分出只改格式的頁（僅 PDF）</small></label>
     </fieldset>
     <button id="go">開始比對</button>
     <button id="cancel" hidden>停止比對</button>

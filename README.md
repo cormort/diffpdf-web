@@ -9,7 +9,7 @@ pinned: false
 
 # DiffPDF Web
 
-在瀏覽器內本地比對兩份 **PDF**、**Word（`.docx`）**、**Excel（`.xlsx` / `.xls` / `.ods` / `.csv`）** 或 **純文字／Markdown（`.txt` / `.md` / 直接貼上）**，支援**逐字（Characters）**、**逐詞（Words）**、**版面（Appearance，僅 PDF）**三種比對模式，並可匯出 **Excel（`.xlsx`）**、**CSV**、**互動式 HTML** 與 **PDF** 差異報告。檔案完全於本地瀏覽器與 Web Worker 運算，絕不上傳。
+在瀏覽器內本地比對兩份 **PDF**、**Word（`.docx`）**、**Excel（`.xlsx` / `.xls` / `.ods` / `.csv`）** 或 **純文字／Markdown（`.txt` / `.md` / 直接貼上）**，支援**逐字（Characters）**、**逐詞（Words）**、**版面（Appearance，僅 PDF）**三種比對模式，以及一次跑完文字與版面、把每頁分成「文字有改／只有版面改／相同」的**綜合**模式（僅 PDF），並可匯出 **Excel（`.xlsx`）**、**CSV**、**互動式 HTML** 與 **PDF** 差異報告。檔案完全於本地瀏覽器與 Web Worker 運算，絕不上傳。
 
 ## 主要特色
 

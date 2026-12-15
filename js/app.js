@@ -287,13 +287,13 @@ function syncControls() {
   $('advExcel').hidden = !hasExcel;
   $('advText').hidden = false;
 
-  const appRadio = document.querySelector('input[name=mode][value=appearance]');
-  appRadio.disabled = isPaste || !bothPdf && (Boolean(k1) || Boolean(k2)) && !(k1 === 'pdf' && !k2) && !(!k1 && k2 === 'pdf');
-  if (appRadio.disabled && appRadio.checked) {
-    document.querySelector('input[name=mode][value=chars]').checked = true;
+  const pdfOnly = isPaste || !bothPdf && (Boolean(k1) || Boolean(k2)) && !(k1 === 'pdf' && !k2) && !(!k1 && k2 === 'pdf');
+  for (const r of document.querySelectorAll('input[name=mode][value=appearance], input[name=mode][value=combined]')) {
+    r.disabled = pdfOnly;
+    if (r.disabled && r.checked) document.querySelector('input[name=mode][value=chars]').checked = true;
   }
 
-  $('tolRow').hidden = document.querySelector('input[name=mode]:checked').value !== 'appearance' || !bothPdf;
+  $('tolRow').hidden = !['appearance', 'combined'].includes(document.querySelector('input[name=mode]:checked').value) || !bothPdf;
 
   if (isPaste) {
     $('status').textContent = '貼上兩段文字後按「開始比對」。';
@@ -570,13 +570,17 @@ for (const btn of document.querySelectorAll('.sample')) {
 }
 
 // ---- Filter & Search across rendered results ----
-function updateFilterStats(counts) {
+const CAT_LABELS = { text: '文字有改', layout: '只有版面改', scan: '無文字頁版面不同' };
+
+// cats (綜合 mode only): pages per category, shown as extra chips that filter whole pages.
+function updateFilterStats(counts, cats = null) {
   const bar = $('filterBar');
   const defs = [
     ['all', `全部 ${counts.total}`],
     ['修改', `修改 ${counts.mod}`],
     ['新增', `新增 ${counts.ins}`],
     ['刪除', `刪除 ${counts.del}`],
+    ...Object.entries(cats ?? {}).filter(([k, n]) => n || k !== 'scan').map(([k, n]) => ['cat:' + k, `${CAT_LABELS[k]} ${n} 頁`]),
   ];
   bar.replaceChildren(...defs.map(([val, label]) =>
     el('button', {
@@ -585,7 +589,7 @@ function updateFilterStats(counts) {
       ariaPressed: String(filterKind === val),
       onclick: () => {
         filterKind = val;
-        updateFilterStats(counts);
+        updateFilterStats(counts, cats);
         applyResultFilter();
       },
     })
@@ -594,12 +598,14 @@ function updateFilterStats(counts) {
 
 function applyResultFilter() {
   const q = filterQuery.trim().toLowerCase();
+  const catFilter = filterKind.startsWith('cat:') ? filterKind.slice(4) : null;
+  const noteFilter = catFilter ? 'all' : filterKind;
   const sections = $('out').querySelectorAll('section.pair');
   for (const sec of sections) {
     let anyNoteVisible = false;
     const noteItems = sec.querySelectorAll('.notes li[data-kind]');
     for (const li of noteItems) {
-      const okK = filterKind === 'all' || li.dataset.kind === filterKind;
+      const okK = noteFilter === 'all' || li.dataset.kind === noteFilter;
       const okQ = !q || li.textContent.toLowerCase().includes(q);
       li.hidden = !(okK && okQ);
       if (!li.hidden) anyNoteVisible = true;
@@ -609,9 +615,9 @@ function applyResultFilter() {
     for (const row of sec.querySelectorAll('.doc-row[data-kind]')) {
       const k = row.dataset.kind;
       if (k === 'eq') {
-        row.hidden = Boolean(q) || filterKind !== 'all';
+        row.hidden = Boolean(q) || noteFilter !== 'all';
       } else {
-        const okK = filterKind === 'all' || k === filterKind;
+        const okK = noteFilter === 'all' || k === noteFilter;
         const okQ = !q || row.textContent.toLowerCase().includes(q);
         row.hidden = !(okK && okQ);
       }
@@ -623,18 +629,19 @@ function applyResultFilter() {
       if (k === 'eq') {
         tr.hidden = Boolean(q) && !tr.textContent.toLowerCase().includes(q);
       } else {
-        const okK = filterKind === 'all' || k === filterKind;
+        const okK = noteFilter === 'all' || k === noteFilter;
         const okQ = !q || tr.textContent.toLowerCase().includes(q);
         tr.hidden = !(okK && okQ);
       }
     }
 
     // In PDF mode, hide pages that have zero matching notes when filter/search is active
-    if (currentFormat === 'pdf' && (filterKind !== 'all' || q)) {
+    if (currentFormat === 'pdf' && (noteFilter !== 'all' || q)) {
       sec.hidden = !anyNoteVisible;
     } else {
       sec.hidden = false;
     }
+    if (catFilter && sec.dataset.cat !== catFilter) sec.hidden = true;
   }
 }
 
@@ -1210,9 +1217,36 @@ $('go').onclick = async () => {
         }));
       }
 
+      // Renders both pages and marks differing pixels. Returns [r1, r2, '<n> 個像素不同（x%）' or null].
+      const pixelCompare = async (a, b) => {
+        const [r1, r2] = await Promise.all([renderPageCanvas(d1, a), renderPageCanvas(d2, b)]);
+        if (aborted) return [r1, r2, null];
+        const W = Math.max(r1.canvas.width, r2.canvas.width);
+        const H = Math.max(r1.canvas.height, r2.canvas.height);
+        const id1 = r1.canvas.getContext('2d').getImageData(0, 0, W, H);
+        const id2 = r2.canvas.getContext('2d').getImageData(0, 0, W, H);
+        // Copied, not transferred: if the worker fails to start, the main-thread fallback still needs these buffers.
+        const resPx = await workerClient.run(
+          'pixelDiff',
+          { buf1: id1.data.buffer, buf2: id2.data.buffer, W, H, margins: m, tolerance: opts.pixelTolerance }
+        );
+        if (!resPx.count) {
+          r1.page?.cleanup?.();
+          r2.page?.cleanup?.();
+          return [r1, r2, null];
+        }
+        const out1 = new ImageData(new Uint8ClampedArray(resPx.buf1), W, H);
+        const out2 = new ImageData(new Uint8ClampedArray(resPx.buf2), W, H);
+        r1.canvas.width = W; r1.canvas.height = H; r1.canvas.getContext('2d').putImageData(out1, 0, 0);
+        r2.canvas.width = W; r2.canvas.height = H; r2.canvas.getContext('2d').putImageData(out2, 0, 0);
+        const pct = resPx.comparedPixels > 0 ? (resPx.count / resPx.comparedPixels * 100).toFixed(2) : '0.00';
+        return [r1, r2, `${resPx.count.toLocaleString()} 個像素不同（${pct}%）`];
+      };
+
       const total = pagePairs.length;
       let differ = 0;
       let textless = 0;
+      const cats = mode === 'combined' ? { text: 0, layout: 0, scan: 0 } : null;
       const allPdfNotes = [];
 
       for (let k = 0; k < total; k++) {
@@ -1227,6 +1261,7 @@ $('go').onclick = async () => {
         let r2 = null;
         let allNotes = [];
         let displayNotes = [];
+        let cat = 'text';
 
         if (!a || !b) {
           // One-sided page (deleted or inserted)
@@ -1237,84 +1272,71 @@ $('go').onclick = async () => {
           allNotes = [n];
           displayNotes = [n];
         } else if (mode === 'appearance') {
-          [r1, r2] = await Promise.all([renderPageCanvas(d1, a), renderPageCanvas(d2, b)]);
+          let px;
+          [r1, r2, px] = await pixelCompare(a, b);
           if (aborted) return;
-          const W = Math.max(r1.canvas.width, r2.canvas.width);
-          const H = Math.max(r1.canvas.height, r2.canvas.height);
-          const id1 = r1.canvas.getContext('2d').getImageData(0, 0, W, H);
-          const id2 = r2.canvas.getContext('2d').getImageData(0, 0, W, H);
-          // Copied, not transferred: if the worker fails to start, the main-thread fallback still needs these buffers.
-          const resPx = await workerClient.run(
-            'pixelDiff',
-            { buf1: id1.data.buffer, buf2: id2.data.buffer, W, H, margins: m, tolerance: opts.pixelTolerance }
-          );
-          if (aborted) return;
-          if (resPx.count > 0) {
-            const out1 = new ImageData(new Uint8ClampedArray(resPx.buf1), W, H);
-            const out2 = new ImageData(new Uint8ClampedArray(resPx.buf2), W, H);
-            r1.canvas.width = W; r1.canvas.height = H; r1.canvas.getContext('2d').putImageData(out1, 0, 0);
-            r2.canvas.width = W; r2.canvas.height = H; r2.canvas.getContext('2d').putImageData(out2, 0, 0);
-            const pct = resPx.comparedPixels > 0 ? (resPx.count / resPx.comparedPixels * 100).toFixed(2) : '0.00';
-            const n = { msg: `${resPx.count.toLocaleString()} 個像素不同（${pct}%）` };
-            allNotes = [n];
-            displayNotes = [n];
-          } else {
-            r1.page?.cleanup?.();
-            r2.page?.cleanup?.();
-          }
+          if (px) allNotes = displayNotes = [{ msg: px }];
         } else {
           // LAZY RENDERING: extract text and diff BEFORE rendering any canvas!
           const [p1, p2] = await Promise.all([d1.getPage(a), d2.getPage(b)]);
           const vp1 = p1.getViewport({ scale: SCALE });
           const vp2 = p2.getViewport({ scale: SCALE });
+          const textMode = mode === 'combined' ? 'chars' : mode;
           const [t1, t2] = await Promise.all([
-            extractPdfTokens(pdfjs, p1, vp1, mode, m, opts),
-            extractPdfTokens(pdfjs, p2, vp2, mode, m, opts),
+            extractPdfTokens(pdfjs, p1, vp1, textMode, m, opts),
+            extractPdfTokens(pdfjs, p2, vp2, textMode, m, opts),
           ]);
           if (aborted) return;
-          if (!t1.length && !t2.length) {
-            textless++;
-            p1.cleanup?.();
-            p2.cleanup?.();
-            continue;
-          }
-          const { da, db, hunks } = await workerClient.run('diffTokens', { t1, t2 });
+          const noText = !t1.length && !t2.length;
+          const { da, db, hunks } = noText ? { hunks: [] } : await workerClient.run('diffTokens', { t1, t2 });
           if (aborted) return;
           if (!hunks.length) {
-            // Identical page — skip canvas rendering completely!
+            // Identical (or textless) page — skip canvas rendering completely!
             p1.cleanup?.();
             p2.cleanup?.();
-            continue;
-          }
-          // Only render differing pages!
-          const c1 = document.createElement('canvas');
-          c1.width = vp1.width; c1.height = vp1.height;
-          const c2 = document.createElement('canvas');
-          c2.width = vp2.width; c2.height = vp2.height;
-          await Promise.all([
-            p1.render({ canvasContext: c1.getContext('2d'), viewport: vp1 }).promise,
-            p2.render({ canvasContext: c2.getContext('2d'), viewport: vp2 }).promise,
-          ]);
-          if (aborted) return;
-          markBoxes(c1, da);
-          markBoxes(c2, db);
-          r1 = { canvas: c1, page: p1, vp: vp1 };
-          r2 = { canvas: c2, page: p2, vp: vp2 };
+            if (mode !== 'combined') {
+              if (noText) textless++;
+              continue;
+            }
+            // Combined mode: same text, so any pixel difference is layout/formatting only.
+            let px;
+            [r1, r2, px] = await pixelCompare(a, b);
+            if (aborted) return;
+            if (!px) continue;
+            cat = noText ? 'scan' : 'layout';
+            allNotes = displayNotes = [{ msg: noText ? `抽不到文字（可能是掃描頁），版面${px}` : `文字相同，只有版面不同：${px}` }];
+          } else {
+            // Only render differing pages!
+            const c1 = document.createElement('canvas');
+            c1.width = vp1.width; c1.height = vp1.height;
+            const c2 = document.createElement('canvas');
+            c2.width = vp2.width; c2.height = vp2.height;
+            await Promise.all([
+              p1.render({ canvasContext: c1.getContext('2d'), viewport: vp1 }).promise,
+              p2.render({ canvasContext: c2.getContext('2d'), viewport: vp2 }).promise,
+            ]);
+            if (aborted) return;
+            markBoxes(c1, da);
+            markBoxes(c2, db);
+            r1 = { canvas: c1, page: p1, vp: vp1 };
+            r2 = { canvas: c2, page: p2, vp: vp2 };
 
-          const box = ts => {
-            if (!ts.length) return null;
-            const x = Math.min(...ts.map(t => t.x));
-            const y = Math.min(...ts.map(t => t.y));
-            return { x, y, w: Math.max(...ts.map(t => t.x + t.w)) - x, h: Math.max(...ts.map(t => t.y + t.h)) - y };
-          };
-          allNotes = hunks.map(h => ({ d: tokensToText(h.d), i: tokensToText(h.i), bd: box(h.d), bi: box(h.i) }));
-          displayNotes = allNotes.length > MAX_NOTES
-            ? [...allNotes.slice(0, MAX_NOTES), { msg: `另有 ${allNotes.length - MAX_NOTES} 處差異未列出（匯出報告會包含全部差異）` }]
-            : allNotes;
+            const box = ts => {
+              if (!ts.length) return null;
+              const x = Math.min(...ts.map(t => t.x));
+              const y = Math.min(...ts.map(t => t.y));
+              return { x, y, w: Math.max(...ts.map(t => t.x + t.w)) - x, h: Math.max(...ts.map(t => t.y + t.h)) - y };
+            };
+            allNotes = hunks.map(h => ({ d: tokensToText(h.d), i: tokensToText(h.i), bd: box(h.d), bi: box(h.i) }));
+            displayNotes = allNotes.length > MAX_NOTES
+              ? [...allNotes.slice(0, MAX_NOTES), { msg: `另有 ${allNotes.length - MAX_NOTES} 處差異未列出（匯出報告會包含全部差異）` }]
+              : allNotes;
+          }
         }
 
         if (!allNotes.length) continue;
         differ++;
+        if (cats) cats[cat]++;
         allPdfNotes.push(...allNotes);
         shadeMargins(r1.canvas, m);
         shadeMargins(r2.canvas, m);
@@ -1351,9 +1373,10 @@ $('go').onclick = async () => {
         const isMetaOnly = allNotes.length === 1 && Boolean(allNotes[0].msg);
         const countLabel = isMetaOnly ? '' : `${allNotes.length} 處修改`;
 
-        out.append(el('section', { className: 'pair', id },
+        const sec = el('section', { className: 'pair', id },
           el('header', {},
             el('h2', { textContent: label }),
+            ...(cats ? [el('span', { className: 'cat cat-' + cat, textContent: CAT_LABELS[cat] })] : []),
             el('span', { className: 'count', textContent: countLabel })
           ),
           el('div', { className: 'sides' },
@@ -1371,7 +1394,9 @@ $('go').onclick = async () => {
             if (!n.msg || n.type) li.dataset.kind = noteKind(n);
             return li;
           }))
-        ));
+        );
+        if (cats) sec.dataset.cat = cat;
+        out.append(sec);
         $('jump').append(el('a', { href: '#' + id, textContent: short }));
       }
 
@@ -1383,8 +1408,10 @@ $('go').onclick = async () => {
         }));
       }
       if (differ) {
-        $('total').textContent = `${total} 組頁面中有 ${differ} 組不同`;
-        updateFilterStats(summarizeNoteCounts(allPdfNotes));
+        $('total').textContent = cats
+          ? `${total} 組頁面：文字有改 ${cats.text}、只有版面改 ${cats.layout}${cats.scan ? `、無文字頁版面不同 ${cats.scan}` : ''}、相同 ${total - differ}`
+          : `${total} 組頁面中有 ${differ} 組不同`;
+        updateFilterStats(summarizeNoteCounts(allPdfNotes), cats);
         $('summary').hidden = false;
         $('status').textContent = '比對完成。';
       } else if (textless === total) {
